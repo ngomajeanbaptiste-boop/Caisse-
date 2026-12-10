@@ -225,6 +225,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand);outline:none;b
 .li span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* États financiers */
+a.chip{color:var(--fg);text-decoration:none}
+a.chip.on{color:var(--bg)}
+.jrn tr.first td{border-top:2px solid var(--line)}
+.jrn td,.bal td{font-size:.88rem}
+tr.tot td{background:var(--surface-2)}
+tr.cls td{background:var(--brand-soft);font-weight:700;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em}
+.card.gl{padding:14px}
+.card.gl h2{font-size:1rem}
 .stmt{width:100%;border-collapse:collapse;font-size:.95rem}
 .stmt td{padding:8px 4px;border-bottom:1px solid var(--line);white-space:normal}
 .stmt td:last-child{text-align:right;white-space:nowrap;padding-left:16px}
@@ -320,6 +328,9 @@ details.box summary{cursor:pointer;font-weight:600}
       <div class="grp">Comptabilité</div>
       <a href="#resultat">Compte de résultat</a>
       <a href="#bilan">Bilan</a>
+      <a href="#journal">Journal</a>
+      <a href="#grandlivre">Grand livre</a>
+      <a href="#balance">Balance</a>
       <a href="#parametres">Paramètres</a>
     </nav>
     <button class="btn accent sm" id="installBtn" hidden data-act="install" style="align-self:flex-start">Installer l'appli</button>
@@ -355,7 +366,7 @@ const dateFromKey=(k,keepTime=true)=>{const n=new Date();const [y,m,d]=k.split('
 const MODES=['Espèces','Airtel Money','Moov Money'];
 const canPrint=(()=>{try{return window.self===window.top}catch(e){return false}})();
 const canCam=canPrint;
-const APP_VERSION='2026.12.10';
+const APP_VERSION='2026.12.10b';
 
 /* ========== Données ========== */
 const KEY='caisse-epicerie-v1';
@@ -1006,6 +1017,83 @@ VIEWS.bilan=()=>{const b=bilan();const cp=b.apNum+b.apNat+b.res-b.prelev+b.ecart
    <tr class="sec"><td colspan="2">Dettes</td></tr>${L('Dettes fournisseurs',b.dettes)}
    <tr class="grand"><td>Total passif</td><td>${F(tp)}</td></tr></tbody></table></div></div>
   <p class="note">Bilan simplifié de gestion, sans immobilisations ni amortissements. Les apports de départ se règlent dans Paramètres.${b.ecart?" L'écart de réévaluation vient d'une modification manuelle d'un prix d'achat.":''}</p>`};
+
+/* ========== Comptabilité SYSCOHADA : journal, grand livre, balance ========== */
+const PCG={'104':"Compte de l'exploitant",'12':'Report à nouveau','31':'Marchandises','401':'Fournisseurs','411':'Clients','5521':'Airtel Money','5522':'Moov Money','571':'Caisse','601':'Achats de marchandises','6031':'Variation des stocks de marchandises','605':'Autres achats (eau, électricité)','618':'Autres frais de transport','622':'Locations et charges locatives','624':'Entretien et réparations','641':'Impôts et taxes directs','658':'Charges diverses','661':'Rémunérations du personnel','701':'Ventes de marchandises','758':'Produits divers'};
+const CLASSES={'1':'Classe 1 · Capitaux','3':'Classe 3 · Stocks','4':'Classe 4 · Tiers','5':'Classe 5 · Trésorerie','6':'Classe 6 · Charges','7':'Classe 7 · Produits'};
+const CPT_MODE={'Espèces':'571','Airtel Money':'5521','Moov Money':'5522','Crédit':'411'};
+const CPT_DEP={'Loyer':'622','Électricité & eau':'605','Transport':'618','Salaires':'661','Taxes & patente':'641','Entretien':'624','Divers':'658'};
+const cptNom=c=>PCG[c]||'Compte '+c;
+const r0=n=>Math.round(n||0);
+function stockVal(upto){return sum(db.mouvements.filter(m=>!upto||dk(m.date)<=upto),m=>m.q*m.cout)}
+function dayBefore(k){const d=new Date(k+'T12:00:00');d.setDate(d.getDate()-1);return dk(d)}
+function premierJour(){const ds=[...db.mouvements,...db.ventes,...db.achats,...db.depenses].map(x=>x.date).sort();return ds[0]||new Date().toISOString()}
+// Toutes les écritures entre a et b inclus ('' = sans limite), à partir des opérations saisies
+function ecritures(a,b){const E=[];let n=0;const ok=d=>inR(d,a,b);
+  const push=(date,lib,lignes)=>{lignes=lignes.filter(l=>r0(l.d)||r0(l.c));if(lignes.length)E.push({date,num:++n,lib,lignes:lignes.map(l=>({cpt:l.cpt,d:r0(l.d),c:r0(l.c)}))})};
+  const d0=premierJour();
+  if(ok(d0)){const ap=MODES.map(m=>({cpt:CPT_MODE[m],d:num(db.params.apports?.[m])}));const t=sum(ap,l=>l.d);if(t)push(d0,'Apport initial en argent',[...ap,{cpt:'104',c:t}])}
+  db.mouvements.filter(m=>m.type==='initial'&&ok(m.date)).forEach(m=>{const v=m.q*m.cout;push(m.date,'Stock initial · '+(prod(m.pid)?.nom||''),[{cpt:'31',d:v},{cpt:'104',c:v}])});
+  db.ventes.forEach(v=>{const L=[{cpt:CPT_MODE[v.mode]||'571',d:v.paye},{cpt:'411',d:v.total-v.paye},{cpt:'701',c:v.total}];const cl=cli(v.client)?.nom;
+    if(ok(v.date))push(v.date,`Vente ticket N° ${v.num}${cl?' · '+cl:''}`,L);
+    if(v.annulee&&v.dateAnnul&&ok(v.dateAnnul))push(v.dateAnnul,`Annulation ticket N° ${v.num}`,L.map(l=>({cpt:l.cpt,d:l.c,c:l.d})))});
+  db.reglements.filter(r=>ok(r.date)).forEach(r=>push(r.date,'Règlement client · '+(cli(r.cid)?.nom||''),[{cpt:CPT_MODE[r.mode],d:r.montant},{cpt:'411',c:r.montant}]));
+  db.achats.filter(x=>ok(x.date)).forEach(x=>push(x.date,`Achat${x.ref?' '+x.ref:''} · ${four(x.fid)?.nom||'Sans fournisseur'}`,[{cpt:'601',d:x.total},{cpt:CPT_MODE[x.mode]||'571',c:x.paye},{cpt:'401',c:x.total-x.paye}]));
+  db.paiements.filter(p=>ok(p.date)).forEach(p=>push(p.date,'Paiement fournisseur · '+(four(p.fid)?.nom||''),[{cpt:'401',d:p.montant},{cpt:CPT_MODE[p.mode],c:p.montant}]));
+  db.depenses.filter(d=>ok(d.date)).forEach(d=>{const c=CPT_DEP[d.cat]||'658';push(d.date,d.lib||d.cat,[{cpt:c,d:d.montant},{cpt:CPT_MODE[d.mode]||'571',c:d.montant}])});
+  (db.caisseMvts||[]).filter(m=>ok(m.date)).forEach(m=>{
+    if(m.type==='retrait')push(m.date,'Retrait de caisse (exploitant)',[{cpt:'104',d:m.montant},{cpt:'571',c:m.montant}]);
+    else if(m.montant>0)push(m.date,'Excédent de caisse',[{cpt:'571',d:m.montant},{cpt:'758',c:m.montant}]);
+    else push(m.date,'Manquant de caisse',[{cpt:'658',d:-m.montant},{cpt:'571',c:-m.montant}])});
+  E.sort((x,y)=>x.date.localeCompare(y.date));
+  // Variation des stocks en fin de période (inventaire intermittent)
+  const fin=b||today();const vI=a?stockVal(dayBefore(a)):0;const vF=stockVal(fin);const apNat=sum(db.mouvements.filter(m=>m.type==='initial'&&ok(m.date)),m=>m.q*m.cout);
+  const dv=r0(vF-vI-apNat);const dfin=dateFromKey(fin,false);
+  if(dv>0)E.push({date:dfin,num:0,lib:'Variation des stocks (inventaire de fin de période)',lignes:[{cpt:'31',d:dv,c:0},{cpt:'6031',d:0,c:dv}]});
+  else if(dv<0)E.push({date:dfin,num:0,lib:'Variation des stocks (inventaire de fin de période)',lignes:[{cpt:'6031',d:-dv,c:0},{cpt:'31',d:0,c:-dv}]});
+  E.forEach((e,i)=>e.num=i+1);return E}
+// Soldes d'ouverture : tout ce qui précède la période ; charges et produits passent en report à nouveau
+function ouverture(a){if(!a)return{};const S={};ecritures('',dayBefore(a)).forEach(e=>e.lignes.forEach(l=>{S[l.cpt]=(S[l.cpt]||0)+l.d-l.c}));
+  let res=0;Object.keys(S).forEach(c=>{if(/^[67]/.test(c)){res+=S[c];delete S[c]}});if(r0(res))S['12']=(S['12']||0)+res;Object.keys(S).forEach(c=>{if(!r0(S[c]))delete S[c]});return S}
+function balance(a,b){const O=ouverture(a),B={};const g=c=>B[c]||(B[c]={cpt:c,od:0,oc:0,d:0,c:0});
+  Object.entries(O).forEach(([c,v])=>{const x=g(c);if(v>0)x.od=v;else x.oc=-v});
+  ecritures(a,b).forEach(e=>e.lignes.forEach(l=>{const x=g(l.cpt);x.d+=l.d;x.c+=l.c}));
+  return Object.values(B).map(x=>{const s=x.od-x.oc+x.d-x.c;return{...x,sd:s>0?s:0,sc:s<0?-s:0}}).sort((p,q)=>p.cpt.localeCompare(q.cpt))}
+PER.compta={p:'mois'};[PER.compta.a,PER.compta.b]=preset('mois');
+const GL={cpt:''};
+const comptaTabs=cur=>`<div class="chips">${[['journal','Journal'],['grandlivre','Grand livre'],['balance','Balance']].map(([k,l])=>`<a class="chip ${cur===k?'on':''}" href="#${k}">${l}</a>`).join('')}</div>`;
+const eqPill=(d,c)=>Math.abs(d-c)<1?'<span class="pill ok">Équilibré</span>':`<span class="pill bad">Écart ${F(d-c)}</span>`;
+VIEWS.journal=()=>{const o=PER.compta,E=ecritures(o.a,o.b);const td=sum(E,e=>sum(e.lignes,l=>l.d)),tc=sum(E,e=>sum(e.lignes,l=>l.c));
+  return head('Journal','Toutes les écritures comptables, plan SYSCOHADA')+comptaTabs('journal')+periodBar('compta')+
+  `<div class="kpis">${kpi('Écritures',E.length,perLabel('compta'),'hl')}${kpi('Total débit',F(td))}${kpi('Total crédit',F(tc))}${kpi('Contrôle',eqPill(td,tc))}</div>
+  <div class="tw"><table class="jrn"><thead><tr><th>N°</th><th>Date</th><th>Compte</th><th>Libellé</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>
+  ${E.length?E.map(e=>e.lignes.map((l,i)=>`<tr class="${i===0?'first':''}"><td>${i===0?e.num:''}</td><td>${i===0?fD(e.date):''}</td><td><b>${l.cpt}</b> <span class="muted">${esc(cptNom(l.cpt))}</span></td><td class="wrap">${i===0?esc(e.lib):''}</td><td class="n">${l.d?F(l.d):''}</td><td class="n">${l.c?F(l.c):''}</td></tr>`).join('')).join(''):'<tr><td colspan="6"><p class="empty">Aucune écriture sur cette période.</p></td></tr>'}
+  ${E.length?`<tr class="tot"><td colspan="4"><b>Totaux</b></td><td class="n"><b>${F(td)}</b></td><td class="n"><b>${F(tc)}</b></td></tr>`:''}</tbody></table></div>
+  <p class="note">Les écritures sont produites automatiquement à partir des ventes, achats, règlements, dépenses et mouvements de caisse. La variation des stocks est passée à la fin de la période.</p>`};
+VIEWS.grandlivre=()=>{const o=PER.compta,O=ouverture(o.a),E=ecritures(o.a,o.b);const C={};
+  Object.entries(O).forEach(([c,v])=>(C[c]=C[c]||{o:0,L:[]}).o=v);
+  E.forEach(e=>e.lignes.forEach(l=>(C[l.cpt]=C[l.cpt]||{o:0,L:[]}).L.push({date:e.date,num:e.num,lib:e.lib,d:l.d,c:l.c})));
+  const cpts=Object.keys(C).sort();const sel=GL.cpt&&C[GL.cpt]?[GL.cpt]:cpts;
+  return head('Grand livre','Le détail de chaque compte, avec son solde progressif')+comptaTabs('grandlivre')+periodBar('compta')+
+  `<div class="toolbar"><select id="gl-cpt" data-on="change:glCpt"><option value="">Tous les comptes (${cpts.length})</option>${cpts.map(c=>`<option value="${c}" ${GL.cpt===c?'selected':''}>${c} · ${esc(cptNom(c))}</option>`).join('')}</select></div>
+  ${sel.length?sel.map(c=>{let s=C[c].o;const td=sum(C[c].L,l=>l.d),tc=sum(C[c].L,l=>l.c);
+   return`<div class="card gl"><div class="card-h"><h2>${c} · ${esc(cptNom(c))}</h2><span class="muted">${C[c].L.length} mouvement${C[c].L.length>1?'s':''}</span></div><div class="tw" style="border:0"><table><thead><tr><th>Date</th><th>N°</th><th>Libellé</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
+   ${o.a?`<tr><td>${fD(o.a)}</td><td></td><td class="muted">Solde au début de la période</td><td class="n"></td><td class="n"></td><td class="n">${soldeTxt(s)}</td></tr>`:''}
+   ${C[c].L.map(l=>{s+=l.d-l.c;return`<tr><td>${fD(l.date)}</td><td>${l.num}</td><td class="wrap">${esc(l.lib)}</td><td class="n">${l.d?F(l.d):''}</td><td class="n">${l.c?F(l.c):''}</td><td class="n">${soldeTxt(s)}</td></tr>`}).join('')}
+   <tr class="tot"><td colspan="3"><b>Total et solde final</b></td><td class="n"><b>${F(td)}</b></td><td class="n"><b>${F(tc)}</b></td><td class="n"><b>${soldeTxt(s)}</b></td></tr></tbody></table></div></div>`}).join(''):'<p class="empty">Aucun mouvement sur cette période.</p>'}`};
+const soldeTxt=s=>Math.abs(s)<1?'0':F(Math.abs(s))+(s>0?' D':' C');
+ON.glCpt=el=>{GL.cpt=el.value;render()};
+VIEWS.balance=()=>{const o=PER.compta,B=balance(o.a,o.b);const T=k=>sum(B,x=>x[k]);
+  const rows=[];let cl='';B.forEach(x=>{const k=x.cpt[0];if(k!==cl){cl=k;rows.push(`<tr class="cls"><td colspan="8">${CLASSES[k]||'Classe '+k}</td></tr>`)}
+    rows.push(`<tr><td><b>${x.cpt}</b></td><td class="wrap">${esc(cptNom(x.cpt))}</td><td class="n">${x.od?F(x.od):''}</td><td class="n">${x.oc?F(x.oc):''}</td><td class="n">${x.d?F(x.d):''}</td><td class="n">${x.c?F(x.c):''}</td><td class="n">${x.sd?F(x.sd):''}</td><td class="n">${x.sc?F(x.sc):''}</td></tr>`)});
+  const res=sum(B.filter(x=>x.cpt[0]==='7'),x=>x.sc-x.sd)-sum(B.filter(x=>x.cpt[0]==='6'),x=>x.sd-x.sc);
+  return head('Balance','Tous les comptes, avec leurs totaux et leurs soldes')+comptaTabs('balance')+periodBar('compta')+
+  `<div class="kpis">${kpi('Comptes mouvementés',B.length,perLabel('compta'),'hl')}${kpi('Total des soldes débiteurs',F(T('sd')))}${kpi('Total des soldes créditeurs',F(T('sc')))}${kpi(res>=0?'Résultat de la période':'Perte de la période',F(res),eqPill(T('sd'),T('sc')))}</div>
+  <div class="tw"><table class="bal"><thead><tr><th rowspan="2">Compte</th><th rowspan="2">Intitulé</th><th class="n" colspan="2">Soldes au début</th><th class="n" colspan="2">Mouvements de la période</th><th class="n" colspan="2">Soldes à la fin</th></tr>
+  <tr><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débiteur</th><th class="n">Créditeur</th></tr></thead><tbody>
+  ${B.length?rows.join(''):'<tr><td colspan="8"><p class="empty">Aucun mouvement sur cette période.</p></td></tr>'}
+  ${B.length?`<tr class="tot"><td colspan="2"><b>Totaux</b></td><td class="n"><b>${F(T('od'))}</b></td><td class="n"><b>${F(T('oc'))}</b></td><td class="n"><b>${F(T('d'))}</b></td><td class="n"><b>${F(T('c'))}</b></td><td class="n"><b>${F(T('sd'))}</b></td><td class="n"><b>${F(T('sc'))}</b></td></tr>`:''}</tbody></table></div>
+  <p class="note">Une balance équilibrée a des totaux débit et crédit égaux dans chaque paire de colonnes. Le résultat de la balance est le même que celui du compte de résultat sur la même période.</p>`};
 
 /* ========== Paramètres ========== */
 VIEWS.parametres=()=>{const P=db.params;return head('Paramètres',`Boutique, ticket, comptabilité et sauvegarde · Version ${APP_VERSION}`)+
