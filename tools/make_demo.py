@@ -12,8 +12,8 @@ rep("indexedDB.open('caisse-docs',1)", "indexedDB.open('caisse-demo-docs',1)")
 rep('<link rel="manifest" href="manifest.webmanifest">\n', '')
 s = re.sub(r"if\('serviceWorker' in navigator&&[^\n]*\n", "", s); assert 'serviceWorker.register' not in s
 s = s.replace('href="icon-192.png"', 'href="../icon-192.png"').replace('href="apple-touch-icon.png"', 'href="../apple-touch-icon.png"')
-rep("<title>Caisse Épicerie</title>", "<title>Caisse Épicerie – Démo Sobraga</title>")
-s = re.sub(r"const APP_VERSION='([^']*)';", lambda m: f"const APP_VERSION='{m.group(1)} · Démo Sobraga';", s, count=1)
+rep("<title>Caisse Épicerie</title>", "<title>Caisse Épicerie – Démo</title>")
+s = re.sub(r"const APP_VERSION='([^']*)';", lambda m: f"const APP_VERSION='{m.group(1)} · Démo';", s, count=1)
 
 # 2) Catalogue SOBRAGA. Boissons : prix du casier repris de l'appli Dépôt de Boissons.
 #    Eaux : formats et prix INDICATIFS, à confirmer.
@@ -37,7 +37,7 @@ function seed(){db=blank();db.exemple=true;const P=db.params;P.catsProd=[...CATS
   Object.assign(P,{nom:'Épicerie Démo',adresse:'Libreville',tel:'',msg:'Merci de votre visite ! (démonstration)',apports:{'Espèces':150000,'Airtel Money':50000,'Moov Money':20000}});
   let s=11;const rnd=()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
   const at=(dAgo,h,m=0)=>{const d=new Date();d.setDate(d.getDate()-dAgo);d.setHours(h,m,0,0);return d.toISOString()};
-  const fr=[{id:uid(),nom:'Distributeur SOBRAGA',tel:'',adresse:'Libreville'}];db.fournisseurs=fr;
+  const fr=[{id:uid(),nom:'Distributeur de boissons',tel:'',adresse:'Libreville'}];db.fournisseurs=fr;
   db.clients=[['Maman Pauline','+241 77 11 22 33',30000],['M. Ondo','+241 66 44 55 66',20000],['Tonton Moussa','+241 74 10 20 30',15000]].map(([nom,tel,plafond])=>({id:uid(),nom,tel,plafond}));
   addCatalogue(at(30,7),true);const ps=db.produits;const byN=n=>ps.find(p=>p.nom.startsWith(n));
   const colis=(n,k)=>{const p=byN(n),c=CATALOGUE.find(x=>x.nom===p.nom);return{pid:p.id,q:c.colis*k,pu:p.pa}};
@@ -69,10 +69,10 @@ s = s[:i] + demo_js.strip() + '\n\n' + s[j:]
 rep("db=blank();docClear();if(!ex)db.params=P;db.params.apports={'Espèces':0,'Airtel Money':0,'Moov Money':0};",
     "db=blank();docClear();if(!ex)db.params=P;else{db.params.nom='Mon commerce';db.params.catsProd=[...CATS_DEMO]}db.params.apports={'Espèces':0,'Airtel Money':0,'Moov Money':0};addCatalogue(new Date().toISOString(),false);")
 rep("commit('Données effacées. Renseignez votre boutique puis créez vos produits.')",
-    "commit('Démo remise à zéro : le catalogue SOBRAGA est conservé. Renseignez votre commerce, puis réceptionnez vos premiers casiers.')")
+    "commit('Démo remise à zéro : le catalogue de boissons est conservé. Renseignez votre commerce, puis réceptionnez vos premiers casiers.')")
 rep("'Effacer tous les produits, ventes, clients, fournisseurs et dépenses ? Les paramètres de la boutique sont conservés. Pensez à télécharger ou copier une sauvegarde avant.'",
-    "'Remettre la démo à zéro ? Les ventes, achats, clients et stocks sont effacés. Le catalogue SOBRAGA est conservé, avec un stock à zéro.'")
+    "'Remettre la démo à zéro ? Les ventes, achats, clients et stocks sont effacés. Le catalogue de boissons est conservé, avec un stock à zéro.'")
 rep("<b>Données d'exemple.</b> Explorez librement, puis démarrez votre vraie caisse à vide.",
-    "<b>Version de démonstration.</b> Catalogue SOBRAGA déjà chargé : vendez, recevez des casiers, fermez la caisse, consultez le journal et la balance. Prix de vente indicatifs.")
+    "<b>Version de démonstration.</b> Catalogue de boissons déjà chargé : vendez, recevez des casiers, fermez la caisse, consultez le journal et la balance. Prix de vente indicatifs.")
 open('demo/index.html', 'w').write(s)
 print('demo/index.html :', len(cat), 'produits')
