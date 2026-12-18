@@ -79,6 +79,7 @@ main{min-width:0;padding-block:24px 48px;padding-left:max(16px, env(safe-area-in
   .app{grid-template-columns:minmax(0,1fr)}
   body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top, 0px);z-index:10;background:var(--brand)}
   .side{position:sticky;top:env(safe-area-inset-top, 0px);height:auto;z-index:9;flex-direction:column;gap:10px;padding-block:10px 0;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));overflow:visible}
+  .app{align-content:start}
   .nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;gap:4px;padding-bottom:10px}
   .nav::-webkit-scrollbar{display:none}
   .nav .grp,.side .foot{display:none}
@@ -365,10 +366,10 @@ const dateFromKey=(k,keepTime=true)=>{const n=new Date();const [y,m,d]=k.split('
 const MODES=['Espèces','Airtel Money','Moov Money'];
 const canPrint=(()=>{try{return window.self===window.top}catch(e){return false}})();
 const canCam=canPrint;
-const APP_VERSION='2026.12.10b · Démo';
+const APP_VERSION='2026.12.18 · Démo';
 
 /* ========== Données ========== */
-const KEY='caisse-demo-sobraga-v2';
+const KEY='caisse-demo-v3';
 let db=null, memOnly=false;
 function blank(){return{v:1,exemple:false,seq:1,params:{nom:'Mon Épicerie',adresse:'',tel:'',nif:'',msg:'Merci de votre visite !',devise:'FCFA',seuilDefaut:5,
   catsProd:['Céréales & féculents','Épicerie','Conserves','Produits laitiers','Frais','Boulangerie','Boissons','Hygiène & entretien','Divers'],
@@ -381,6 +382,28 @@ const prod=id=>db.produits.find(p=>p.id===id);
 const cli=id=>db.clients.find(c=>c.id===id);
 const four=id=>db.fournisseurs.find(f=>f.id===id);
 const ventesOK=()=>db.ventes.filter(v=>!v.annulee);
+
+/* ========== Activation ==========
+   Un appareil qui contient déjà des données n'est JAMAIS bloqué.
+   Un nouvel appareil demande un code, vérifié sur place (sans Internet) avec la clé publique. */
+const DEMO=true;
+const LIC_KEY='caisse_licence',WA_VENTE='241077840012';
+const CLE_PUB={"kty":"EC","crv":"P-256","x":"YgWf7CfG3BdZIWPuCpcp1Zqw4l8RGVc_Ae8WaTUv4bk","y":"rNtg8uAYgSWSMYy7tP28U1lM9M7E8M00Z35QDIfUSOY"};
+let LIC={};try{LIC=JSON.parse(localStorage.getItem(LIC_KEY))||{}}catch(e){}
+let actif=DEMO;try{if(localStorage.getItem(KEY)!==null)actif=true}catch(e){}
+function idAppareil(){if(!LIC.id){const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ',t=[...crypto.getRandomValues(new Uint32Array(8))].map(x=>A[x%A.length]).join('');LIC.id='CAI-'+t.slice(0,4)+'-'+t.slice(4);try{localStorage.setItem(LIC_KEY,JSON.stringify(LIC))}catch(e){}}return LIC.id}
+function lireCode(t){t=String(t||'').toUpperCase();const m=t.match(/[A-Z2-7]{103}/);if(m)return m[0];const c=t.replace(/[^A-Z2-7]/g,'');return c.length===103?c:''}
+async function codeOk(code,id){try{const B='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',o=[];let v=0,n=0;for(const c of code){v=((v<<5)|B.indexOf(c))&0xfff;n+=5;if(n>=8){n-=8;o.push((v>>n)&255)}}
+  const k=await crypto.subtle.importKey('jwk',CLE_PUB,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  return await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,new Uint8Array(o),new TextEncoder().encode('licence:'+id))}catch(e){return false}}
+function ecranCode(){const id=idAppareil(),msg="Bonjour, je souhaite activer Caisse Épicerie. Mon numéro d'appareil : "+id;
+  return`<div class="card" style="max-width:560px;margin:16px auto;display:flex;flex-direction:column;gap:12px"><h1>Activer l'application</h1>
+  <p style="margin:0">Cette application s'active une seule fois sur cet appareil. Ensuite, elle fonctionne même sans Internet.</p>
+  <p style="margin:0"><b>1.</b> Envoyez votre numéro d'appareil :</p><p id="licId" style="font-size:1.5rem;font-weight:700;letter-spacing:1px;user-select:all;margin:0">${id}</p>
+  <a class="btn wa" style="text-decoration:none;align-self:flex-start" target="_blank" rel="noopener" href="https://wa.me/${WA_VENTE}?text=${encodeURIComponent(msg)}">Envoyer par WhatsApp</a>
+  <div class="field" style="margin-top:8px"><label for="licCode"><b>2.</b> Copiez le message reçu et collez-le ici :</label><textarea id="licCode" rows="4" autocomplete="off" spellcheck="false"></textarea></div>
+  <button class="btn primary" data-act="activer">Activer</button><p id="licErr" class="neg" role="alert" style="margin:0"></p>
+  <p class="note">Vous voulez seulement essayer ? <a href="https://ngomajeanbaptiste-boop.github.io/Caisse-/demo/">Ouvrir la démo gratuite</a></p></div>`}
 
 /* ========== Opérations ========== */
 function addProduit(p,date){p.id=uid();p.actif=true;const q=num(p.stock);p.stock=q;db.produits.push(p);
@@ -442,10 +465,16 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#scan').hidd
   if(e.key==='Enter'&&e.target.id==='q'){e.preventDefault();caisseEnter()}});
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 ACT.close=closeModal;
+ACT.activer=async()=>{const c=lireCode($('#licCode').value),er=$('#licErr');if(!c)return er.textContent='Code introuvable ou incomplet. Collez tout le message reçu.';
+  if(!await codeOk(c,idAppareil()))return er.textContent='Ce code ne correspond pas à cet appareil. Vérifiez le numéro envoyé.';
+  LIC.code=c;try{localStorage.setItem(LIC_KEY,JSON.stringify(LIC))}catch(e){}
+  actif=true;history.replaceState(null,'','#parametres');commit('Application activée. Bienvenue ! Commencez par le nom de votre épicerie.')};
 ACT.print=()=>window.print();
 window.addEventListener('hashchange',render);
 
-function render(){const r=location.hash.slice(1)||'tableau';const v=VIEWS[r]?r:'tableau';cur=v;
+function render(){
+  $('#nav').hidden=!actif;if(!actif){$('#shopName').textContent='Caisse Épicerie';$('#logo').textContent='É';$('#sideFoot').textContent='';$('#mbar').hidden=true;$('#main').innerHTML=`<div class="wrap">${ecranCode()}</div>`;return}
+  const r=location.hash.slice(1)||'tableau';const v=VIEWS[r]?r:'tableau';cur=v;
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+v));
   const P=db.params;$('#shopName').textContent=P.nom||'Mon Épicerie';$('#logo').textContent=(P.nom||'É').trim().charAt(0).toUpperCase();
   const al=alertes().length;const na=$('#navAlert');na.hidden=!al;na.textContent=al;
@@ -455,7 +484,7 @@ function render(){const r=location.hash.slice(1)||'tableau';const v=VIEWS[r]?r:'
   if(lastRoute!==v){window.scrollTo(0,0);lastRoute=v}}
 function topBanner(){let h='';
   if(memOnly)h+=`<div class="banner"><span>Le stockage de ce navigateur est bloqué : les données seront perdues à la fermeture. Exportez une sauvegarde depuis Paramètres.</span></div>`;
-  if(db.exemple)h+=`<div class="banner"><span><b>Version de démonstration.</b> Catalogue de boissons déjà chargé : vendez, recevez des casiers, fermez la caisse, consultez le journal et la balance. Prix de vente indicatifs.</span><button class="btn sm" data-act="resetAll">Démarrer à vide</button></div>`;return h}
+  if(db.exemple)h+=`<div class="banner"><span><b>Version de démonstration.</b> Catalogue de boissons déjà chargé : vendez, recevez des casiers, fermez la caisse, consultez le journal et la balance. Prix fictifs. Remise à zéro tous les 7 jours.</span><button class="btn sm" data-act="resetAll">Démarrer à vide</button></div>`;return h}
 const head=(t,s,act='')=>`<div class="head"><div><h1>${t}</h1>${s?`<p>${s}</p>`:''}</div>${act?`<div class="actions">${act}</div>`:''}</div>`;
 const kpi=(l,v,s='',cls='')=>`<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
 const optList=(arr,sel,blankLbl)=>(blankLbl!=null?`<option value="">${esc(blankLbl)}</option>`:'')+arr.map(o=>{const[v,l]=Array.isArray(o)?o:[o,o];return`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(l)}</option>`}).join('');
@@ -568,7 +597,7 @@ ACT.valider=()=>{if(!C.cart.length)return;if(!curSession())return toast("La cais
 function ticketHTML(v){const P=db.params,c=cli(v.client),brut=sum(v.lignes,l=>l.q*l.pu);
   return`<div class="ticket"><div class="c"><div class="t-name">${esc(P.nom)}</div>${P.adresse?esc(P.adresse)+'<br>':''}${P.tel?'Tél. '+esc(P.tel)+'<br>':''}${P.nif?'NIF '+esc(P.nif):''}</div><hr>
   <div class="r"><span>N° ${String(v.num).padStart(6,'0')}</span><span>${fD(v.date)} ${pad(new Date(v.date).getHours())}:${pad(new Date(v.date).getMinutes())}</span></div>${c?`<div>Client : ${esc(c.nom)}</div>`:''}
-  ${v.annulee?'<div class="void">ANNULÉ</div>':''}<hr>
+  ${DEMO?'<div class="c"><b>*** DÉMO – SANS VALEUR ***</b></div>':''}${v.annulee?'<div class="void">ANNULÉ</div>':''}<hr>
   ${v.lignes.map(l=>`<div>${esc(l.nom)}</div><div class="r"><span>&nbsp;&nbsp;${fq(l.q)} × ${nf.format(l.pu)}</span><span>${nf.format(l.q*l.pu)}</span></div>`).join('')}<hr>
   ${v.remise?`<div class="r"><span>Sous-total</span><span>${nf.format(brut)}</span></div><div class="r"><span>Remise</span><span>-${nf.format(v.remise)}</span></div>`:''}
   <div class="r big"><span>TOTAL ${esc(P.devise)}</span><span>${nf.format(v.total)}</span></div>
@@ -638,7 +667,7 @@ ACT.doClose=async()=>{const s=curSession();if(!s)return;if(CL.compte.trim()===''
   Object.assign(s,{fermeture:date,attendu:att,compte:c,ecart:e,retrait:r,note:CL.note,stats:st,bill:Object.keys(CL.bill).length?{...CL.bill}:null});
   Object.assign(C,{cart:[],remise:'',recu:'',client:''});save();render();showZ(s,true)};
 function zHTML(s){const P=db.params,st=s.stats||sessionStats(s,s.fermeture),R=(l,v)=>`<div class="r"><span>${l}</span><span>${v}</span></div>`;
-  return`<div class="ticket"><div class="c"><div class="t-name">${esc(P.nom)}</div>${P.adresse?esc(P.adresse)+'<br>':''}<b>RAPPORT DE CLÔTURE N° ${s.num}</b></div><hr>
+  return`<div class="ticket"><div class="c"><div class="t-name">${esc(P.nom)}</div>${P.adresse?esc(P.adresse)+'<br>':''}${DEMO?'<b>*** DÉMO – SANS VALEUR ***</b><br>':''}<b>RAPPORT DE CLÔTURE N° ${s.num}</b></div><hr>
   ${R('Ouverture',fDT(s.ouverture))}${s.fermeture?R('Fermeture',fDT(s.fermeture)):R('Statut','EN COURS')}${s.caissier?R('Caissier',esc(s.caissier)):''}<hr>
   ${R('Tickets',st.nb)}${[...MODES,'Crédit'].filter(m=>st.parMode[m]).map(m=>R(m==='Crédit'?'À crédit':esc(m),nf.format(st.parMode[m]))).join('')}
   <div class="r big"><span>TOTAL VENTES</span><span>${nf.format(st.ca)}</span></div>${st.remises?R('dont remises',nf.format(st.remises)):''}${st.nbAn?R(`Annulations (${st.nbAn})`,nf.format(st.mtAn)):''}
@@ -963,7 +992,7 @@ function msgReleve(c){const P=db.params;
       else L.push(`*${fD(o.d)} · Versement* (${o.r.mode}) : -${wF(o.r.montant)}`)});
     L.push('',`*Reste à payer : ${wF(soldeClient(c.id))}*`);if(c.plafond>0)L.push(`Plafond de crédit : ${wF(c.plafond)}`)}
   L.push('','Merci de votre confiance.',...shopLines());return L.join('\n')}
-function waCompose(c,text,title){openModal(`<div class="m-h"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Fermer">×</button></div>
+function waCompose(c,text,title){if(DEMO)text='*** DÉMO – SANS VALEUR ***\n'+text;openModal(`<div class="m-h"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Fermer">×</button></div>
   <div class="field"><label for="wa-tel">Numéro WhatsApp du client</label><input id="wa-tel" inputmode="tel" value="${esc(c?.tel||'')}" placeholder="077 12 34 56" data-on="input:waTel"><span class="hint" id="wa-hint"></span></div>
   <div class="field"><label for="wa-msg">Message (modifiable)</label><textarea id="wa-msg">${esc(text)}</textarea></div>
   <div class="m-f"><button class="btn" data-act="waCopy">Copier le texte</button><button class="btn wa" data-act="waGo" data-cid="${c?.id||''}">Ouvrir WhatsApp</button></div>`,true);ON.waTel($('#wa-tel'))}
@@ -1123,7 +1152,7 @@ ACT.copyData=()=>{const s=JSON.stringify(db);const t=$('#dump');t.hidden=false;t
   navigator.clipboard?.writeText(s).then(()=>toast('Données copiées. Collez-les dans un fichier texte pour les garder.')).catch(()=>{t.select();toast('Sélectionnez le texte affiché et copiez-le.')})??(t.select(),toast('Sélectionnez le texte affiché et copiez-le.'))};
 ACT.pasteData=()=>{const t=$('#dump');if(t.hidden||t.readOnly){t.hidden=false;t.readOnly=false;t.value='';t.placeholder='Collez ici une sauvegarde, puis touchez à nouveau « Coller une sauvegarde ».';t.focus();return}restore(t.value)};
 ON.imp=el=>{const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>restore(r.result);r.readAsText(f);el.value=''};
-async function restore(txt){let d;try{d=JSON.parse(txt)}catch(e){return toast("Ce n'est pas une sauvegarde valide.",'bad')}if(!d||!Array.isArray(d.produits)||!d.params)return toast("Ce n'est pas une sauvegarde de cette caisse.",'bad');
+async function restore(txt){if(DEMO)return toast('Restauration indisponible dans la démo.','bad');let d;try{d=JSON.parse(txt)}catch(e){return toast("Ce n'est pas une sauvegarde valide.",'bad')}if(!d||!Array.isArray(d.produits)||!d.params)return toast("Ce n'est pas une sauvegarde de cette caisse.",'bad');
   if(!await ask(`Remplacer toutes les données actuelles par cette sauvegarde (${d.produits.length} produits, ${d.ventes?.length||0} ventes) ?`,'Restaurer','Restaurer une sauvegarde'))return;
   const exp=d.docsExport||[];delete d.docsExport;db=Object.assign(blank(),d);let n=0;
   if(exp.length){await docClear();for(const r of exp){try{const blob=await (await fetch(r.data)).blob();await docPut({id:r.id,blob,type:r.type,date:r.date,achat:r.achat});n++}catch(e){}}}
@@ -1158,7 +1187,7 @@ ACT.scanCaisse=()=>openScanner(code=>{const p=db.produits.find(x=>x.actif&&(x.co
 ACT.scanCode=()=>openScanner(code=>{$('#f-code').value=code;toast('Code-barres lu : '+code)},false);
 
 /* ========== Données d'exemple ========== */
-const CATALOGUE=[{"nom": "\"33\" Export 33 cl", "cat": "Bières", "pa": 300, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "\"33\" Export 65 cl", "cat": "Bières", "pa": 550, "pv": 750, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Beaufort 50 cl", "cat": "Bières", "pa": 508, "pv": 700, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Booster 30 cl", "cat": "Alcools", "pa": 450, "pv": 600, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Castel 50 cl", "cat": "Bières", "pa": 490, "pv": 650, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Chill 33 cl", "cat": "Bières", "pa": 300, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Chill 50 cl", "cat": "Bières", "pa": 480, "pv": 650, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Doppel Munich 33 cl", "cat": "Bières", "pa": 300, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Doppel Munich 65 cl", "cat": "Bières", "pa": 550, "pv": 750, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Guinness 33 cl", "cat": "Bières", "pa": 600, "pv": 800, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Guinness 65 cl", "cat": "Bières", "pa": 958, "pv": 1250, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Jus 30 cl", "cat": "Sucreries", "pa": 200, "pv": 300, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Jus 60 cl", "cat": "Sucreries", "pa": 375, "pv": 500, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Regab 33 cl", "cat": "Bières", "pa": 300, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Regab 65 cl", "cat": "Bières", "pa": 433, "pv": 600, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Sombreros 33 cl", "cat": "Bières", "pa": 300, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Sombreros 50 cl", "cat": "Bières", "pa": 508, "pv": 700, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Sumol 60 cl", "cat": "Sucreries", "pa": 492, "pv": 650, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Vino Cola 33 cl", "cat": "Sucreries", "pa": 288, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Flag 50 cl", "cat": "Bières", "pa": 400, "pv": 550, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Andza 1,5 L", "cat": "Eaux", "pa": 350, "pv": 450, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Andza 0,5 L", "cat": "Eaux", "pa": 200, "pv": 300, "colis": 12, "unite": "bouteille", "seuil": 12}, {"nom": "Andza Citron 1,5 L", "cat": "Eaux", "pa": 400, "pv": 550, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Abora 1,5 L", "cat": "Eaux", "pa": 300, "pv": 400, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Akewa 5 L", "cat": "Eaux", "pa": 1100, "pv": 1500, "colis": 1, "unite": "bidon", "seuil": 4}, {"nom": "Akewa 10 L", "cat": "Eaux", "pa": 1800, "pv": 2300, "colis": 1, "unite": "bidon", "seuil": 4}];
+const CATALOGUE=[{"nom": "\"33\" Export 33 cl", "cat": "Bières", "pa": 250, "pv": 350, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "\"33\" Export 65 cl", "cat": "Bières", "pa": 792, "pv": 1050, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Beaufort 50 cl", "cat": "Bières", "pa": 425, "pv": 600, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Booster 30 cl", "cat": "Alcools", "pa": 312, "pv": 450, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Castel 50 cl", "cat": "Bières", "pa": 325, "pv": 450, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Chill 33 cl", "cat": "Bières", "pa": 417, "pv": 550, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Chill 50 cl", "cat": "Bières", "pa": 450, "pv": 600, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Doppel Munich 33 cl", "cat": "Bières", "pa": 333, "pv": 450, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Doppel Munich 65 cl", "cat": "Bières", "pa": 583, "pv": 800, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Guinness 33 cl", "cat": "Bières", "pa": 250, "pv": 350, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Guinness 65 cl", "cat": "Bières", "pa": 792, "pv": 1050, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Jus 30 cl", "cat": "Sucreries", "pa": 354, "pv": 500, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Jus 60 cl", "cat": "Sucreries", "pa": 625, "pv": 850, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Regab 33 cl", "cat": "Bières", "pa": 271, "pv": 400, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Regab 65 cl", "cat": "Bières", "pa": 833, "pv": 1100, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Sombreros 33 cl", "cat": "Bières", "pa": 375, "pv": 500, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Sombreros 50 cl", "cat": "Bières", "pa": 400, "pv": 550, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Sumol 60 cl", "cat": "Sucreries", "pa": 583, "pv": 800, "colis": 12, "unite": "bouteille", "seuil": 6}, {"nom": "Vino Cola 33 cl", "cat": "Sucreries", "pa": 250, "pv": 350, "colis": 24, "unite": "bouteille", "seuil": 12}, {"nom": "Flag 50 cl", "cat": "Bières", "pa": 475, "pv": 650, "colis": 20, "unite": "bouteille", "seuil": 10}, {"nom": "Andza 1,5 L", "cat": "Eaux", "pa": 350, "pv": 450, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Andza 0,5 L", "cat": "Eaux", "pa": 200, "pv": 300, "colis": 12, "unite": "bouteille", "seuil": 12}, {"nom": "Andza Citron 1,5 L", "cat": "Eaux", "pa": 400, "pv": 550, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Abora 1,5 L", "cat": "Eaux", "pa": 300, "pv": 400, "colis": 6, "unite": "bouteille", "seuil": 6}, {"nom": "Akewa 5 L", "cat": "Eaux", "pa": 1100, "pv": 1500, "colis": 1, "unite": "bidon", "seuil": 4}, {"nom": "Akewa 10 L", "cat": "Eaux", "pa": 1800, "pv": 2300, "colis": 1, "unite": "bidon", "seuil": 4}];
 const CATS_DEMO=['Bières','Sucreries','Alcools','Eaux'];
 function addCatalogue(date,avecStock){CATALOGUE.forEach((c,i)=>addProduit({nom:c.nom,code:'602'+String(1001+i).padStart(10,'0'),cat:c.cat,pa:c.pa,pv:c.pv,unite:c.unite,seuil:c.seuil,stock:avecStock?Math.max(c.colis*4,12):0},date))}
 function seed(){db=blank();db.exemple=true;const P=db.params;P.catsProd=[...CATS_DEMO];
@@ -1166,15 +1195,15 @@ function seed(){db=blank();db.exemple=true;const P=db.params;P.catsProd=[...CATS
   let s=11;const rnd=()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
   const at=(dAgo,h,m=0)=>{const d=new Date();d.setDate(d.getDate()-dAgo);d.setHours(h,m,0,0);return d.toISOString()};
   const fr=[{id:uid(),nom:'Distributeur de boissons',tel:'',adresse:'Libreville'}];db.fournisseurs=fr;
-  db.clients=[['Maman Pauline','+241 77 11 22 33',30000],['M. Ondo','+241 66 44 55 66',20000],['Tonton Moussa','+241 74 10 20 30',15000]].map(([nom,tel,plafond])=>({id:uid(),nom,tel,plafond}));
+  db.clients=[['Maman Pauline','',30000],['M. Ondo','',20000],['Tonton Moussa','',15000]].map(([nom,tel,plafond])=>({id:uid(),nom,tel,plafond}));
   addCatalogue(at(30,7),true);const ps=db.produits;const byN=n=>ps.find(p=>p.nom.startsWith(n));
   const colis=(n,k)=>{const p=byN(n),c=CATALOGUE.find(x=>x.nom===p.nom);return{pid:p.id,q:c.colis*k,pu:p.pa}};
   const now=new Date();
   for(let d=29;d>=0;d--){
     if(d===25)db.depenses.push({id:uid(),date:at(d,9),cat:'Loyer',lib:'Loyer du local',montant:75000,mode:'Espèces'});
-    if(d===21)enregistrerAchat({fid:fr[0].id,ref:'SOB-1185',paye:150000,mode:'Espèces',lignes:[colis('Regab 65',6),colis('Regab 33',3),colis('"33" Export 65',3),colis('Castel 50',3),colis('Guinness 33',2),colis('Beaufort 50',2),colis('Vino Cola',2),colis('Jus 60',2),colis('Andza 1,5',10),colis('Andza 0,5',4),colis('Akewa 10',6)]},at(d,10));
+    if(d===21)enregistrerAchat({fid:fr[0].id,ref:'FA-1185',paye:150000,mode:'Espèces',lignes:[colis('Regab 65',6),colis('Regab 33',3),colis('"33" Export 65',3),colis('Castel 50',3),colis('Guinness 33',2),colis('Beaufort 50',2),colis('Vino Cola',2),colis('Jus 60',2),colis('Andza 1,5',10),colis('Andza 0,5',4),colis('Akewa 10',6)]},at(d,10));
     if(d===18)db.depenses.push({id:uid(),date:at(d,10),cat:'Électricité & eau',lib:'Facture électricité (réfrigérateurs)',montant:42000,mode:'Airtel Money'});
-    if(d===10){enregistrerAchat({fid:fr[0].id,ref:'SOB-1207',paye:0,mode:'Espèces',lignes:[colis('Regab 65',5),colis('Doppel Munich 65',2),colis('Flag 50',2),colis('Booster',2),colis('Sumol',2),colis('Chill 33',2),colis('Andza 1,5',8),colis('Abora',4),colis('Akewa 5',6)]},at(d,9));
+    if(d===10){enregistrerAchat({fid:fr[0].id,ref:'FA-1207',paye:0,mode:'Espèces',lignes:[colis('Regab 65',5),colis('Doppel Munich 65',2),colis('Flag 50',2),colis('Booster',2),colis('Sumol',2),colis('Chill 33',2),colis('Andza 1,5',8),colis('Abora',4),colis('Akewa 5',6)]},at(d,9));
       db.depenses.push({id:uid(),date:at(d,9,30),cat:'Transport',lib:'Transport des casiers',montant:5000,mode:'Espèces'})}
     if(d===6)db.paiements.push({id:uid(),date:at(d,11),fid:fr[0].id,montant:80000,mode:'Airtel Money'});
     if(d===4){const p=byN('Regab 65');if(p.stock>=2)ajusterStock(p.id,-2,'perte','2 bouteilles cassées',at(d,15))}
@@ -1198,9 +1227,9 @@ ACT.install=async()=>{if(!installEvt)return toast("Dans Chrome, touchez ⋮ puis
 try{navigator.storage?.persist?.()}catch(e){}
 
 /* ========== Démarrage ========== */
-db=load();if(!db){seed();save()}
+db=load();if(!db||Date.now()-(+localStorage.getItem('caisse_demo_debut')||0)>7*864e5){docClear();seed();save();try{localStorage.setItem('caisse_demo_debut',Date.now())}catch(e){}}
 db.sessions=db.sessions||[];db.caisseMvts=db.caisseMvts||[];
-render();
+if(!actif&&LIC.code)codeOk(LIC.code,LIC.id).then(ok=>{actif=ok;render()});else render();
 </script>
 
 </body>
