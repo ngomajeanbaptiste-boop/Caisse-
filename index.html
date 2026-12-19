@@ -68,6 +68,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav a.on{background:var(--brand-fg);color:var(--brand)}
 .nav a .dot{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--accent-fg);font-size:.72rem;font-weight:700;display:grid;place-items:center}
 .side .foot{margin-top:auto;font-size:.75rem;opacity:.7}
+.burger{display:none;margin-inline-start:auto;flex:none;width:44px;height:44px;align-items:center;justify-content:center;background:transparent;border:0;color:inherit;border-radius:8px;cursor:pointer}
+.burger:hover{background:rgba(255,255,255,.1)}.burger svg{width:26px;height:26px}.burger .i-close{display:none}
 
 main{min-width:0;padding-block:24px 48px;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
 @media (min-width:1000px){main{padding-left:28px;padding-right:max(28px, env(safe-area-inset-right, 0px))}}
@@ -81,10 +83,13 @@ main{min-width:0;padding-block:24px 48px;padding-left:max(16px, env(safe-area-in
   body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top, 0px);z-index:10;background:var(--brand)}
   .side{position:sticky;top:env(safe-area-inset-top, 0px);height:auto;z-index:9;flex-direction:column;gap:10px;padding-block:10px 0;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));overflow:visible}
   .app{align-content:start}
-  .nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;gap:4px;padding-bottom:10px}
-  .nav::-webkit-scrollbar{display:none}
+  .burger{display:flex}
+  .nav{display:none;flex-direction:column;gap:2px;padding-bottom:8px}
+  .side.open .nav{display:flex}
+  .side.open .burger .i-open{display:none}
+  .side.open .burger .i-close{display:block}
   .nav .grp,.side .foot{display:none}
-  .nav a{padding:7px 12px;font-size:.9rem}
+  .nav a{padding:11px 10px}
   .logo{width:32px;height:32px}
 }
 
@@ -314,7 +319,7 @@ details.box summary{cursor:pointer;font-weight:600}
 <body style="margin:0">
 <div class="app">
   <aside class="side">
-    <div class="brand"><div class="logo" id="logo">É</div><div><b id="shopName">Épicerie</b><small>Caisse &amp; gestion</small></div></div>
+    <div class="brand"><div class="logo" id="logo">É</div><div><b id="shopName">Épicerie</b><small>Caisse &amp; gestion</small></div><button class="burger" id="burger" data-act="menu" aria-label="Ouvrir le menu" aria-controls="nav" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <nav class="nav" id="nav">
       <a href="#tableau">Tableau de bord</a>
       <a href="#caisse">Caisse</a>
@@ -471,10 +476,14 @@ ACT.activer=async()=>{const c=lireCode($('#licCode').value),er=$('#licErr');if(!
   LIC.code=c;try{localStorage.setItem(LIC_KEY,JSON.stringify(LIC))}catch(e){}
   actif=true;history.replaceState(null,'','#parametres');commit('Application activée. Bienvenue ! Commencez par le nom de votre épicerie.')};
 ACT.print=()=>window.print();
+ACT.menu=()=>{const sd=document.querySelector('.side'),o=!sd.classList.contains('open');sd.classList.toggle('open',o);$('#burger').setAttribute('aria-expanded',o);$('#burger').setAttribute('aria-label',o?'Fermer le menu':'Ouvrir le menu')};
 window.addEventListener('hashchange',render);
+const fermeMenu=()=>{const sd=document.querySelector('.side');if(sd){sd.classList.remove('open');$('#burger').setAttribute('aria-expanded','false');$('#burger').setAttribute('aria-label','Ouvrir le menu')}};
+$('#nav').addEventListener('click',e=>{if(e.target.closest('a'))fermeMenu()});
+document.addEventListener('click',e=>{const sd=document.querySelector('.side');if(sd&&sd.classList.contains('open')&&!e.target.closest('.side'))fermeMenu()});
 
 function render(){
-  $('#nav').hidden=!actif;if(!actif){$('#shopName').textContent='Caisse Épicerie';$('#logo').textContent='É';$('#sideFoot').textContent='';$('#mbar').hidden=true;$('#main').innerHTML=`<div class="wrap">${ecranCode()}</div>`;return}
+  $('#nav').hidden=!actif;$('#burger').hidden=!actif;{const sd=document.querySelector('.side');if(sd){sd.classList.remove('open');$('#burger').setAttribute('aria-expanded','false')}}if(!actif){$('#shopName').textContent='Caisse Épicerie';$('#logo').textContent='É';$('#sideFoot').textContent='';$('#mbar').hidden=true;$('#main').innerHTML=`<div class="wrap">${ecranCode()}</div>`;return}
   const r=location.hash.slice(1)||'tableau';const v=VIEWS[r]?r:'tableau';cur=v;
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+v));
   const P=db.params;$('#shopName').textContent=P.nom||'Mon Épicerie';$('#logo').textContent=(P.nom||'É').trim().charAt(0).toUpperCase();
