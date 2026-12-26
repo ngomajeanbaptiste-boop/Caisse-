@@ -156,6 +156,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand);outline:none;b
 @media (max-width:899px){.pos{grid-template-columns:minmax(0,1fr)}}
 .pos-l{display:flex;flex-direction:column;gap:12px;min-width:0}
 .searchbar{position:relative}
+.asearch{display:flex;gap:8px;margin-bottom:8px}.asearch input{flex:1}
+.asugg{display:flex;flex-direction:column;gap:2px;margin:0 0 8px;max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px;background:var(--surface)}
+.asugg-i{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;background:transparent;border-radius:8px;font:inherit;color:var(--fg);text-align:left;cursor:pointer}
+.asugg-i:hover,.asugg-i:active{background:var(--bg)}
 .searchbar input{width:100%;padding:13px 14px;font-size:1rem;border-radius:10px}
 .kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:.72rem;color:var(--muted);pointer-events:none}
 @media (max-width:520px){.kbd{display:none}}
@@ -372,7 +376,7 @@ const dateFromKey=(k,keepTime=true)=>{const n=new Date();const [y,m,d]=k.split('
 const MODES=['Espèces','Airtel Money','Moov Money'];
 const canPrint=(()=>{try{return window.self===window.top}catch(e){return false}})();
 const canCam=canPrint;
-const APP_VERSION='2026.12.18';
+const APP_VERSION='2026.12.26';
 
 /* ========== Données ========== */
 const KEY='caisse-epicerie-v1';
@@ -863,17 +867,23 @@ ACT.saveFour=el=>{const nom=$('#fo-nom').value.trim();if(!nom)return toast('Indi
   if(RET==='achat'&&!el.dataset.id){const nf={id:uid(),...d};db.fournisseurs.push(nf);save();A.fid=nf.id;RET=null;drawAchat();return toast('Fournisseur créé.')}
   if(el.dataset.id)Object.assign(four(el.dataset.id),d);else db.fournisseurs.push({id:uid(),...d});closeModal();commit('Fournisseur enregistré.')};
 let A={};
-ACT.newAchat=el=>{(A.files||[]).forEach(f=>URL.revokeObjectURL(f.url));A={files:[],fid:db.fournisseurs[0]?.id||'',ref:'',date:today(),lines:[{pid:el?.dataset?.pid||'',q:'',pu:''}],paye:'',mode:'Espèces'};const p=prod(A.lines[0].pid);if(p)A.lines[0].pu=String(Math.round(p.pa)||'');drawAchat()};
+ACT.newAchat=el=>{(A.files||[]).forEach(f=>URL.revokeObjectURL(f.url));A={files:[],q:'',fid:db.fournisseurs[0]?.id||'',ref:'',date:today(),lines:[{pid:el?.dataset?.pid||'',q:'',pu:''}],paye:'',mode:'Espèces'};const p=prod(A.lines[0].pid);if(p)A.lines[0].pu=String(Math.round(p.pa)||'');drawAchat()};
 ACT.backAchat=()=>{RET=null;drawAchat()};
 ACT.aNewProd=()=>{RET='achat';ACT.editProd({dataset:{}})};
 ACT.aNewFour=()=>{RET='achat';ACT.editFour({dataset:{}})};
 const aTot=()=>sum(A.lines,l=>num(l.q)*num(l.pu));
+function matchProds(q){q=(q||'').trim().toLowerCase();if(!q)return[];return db.produits.filter(p=>p.actif&&(p.nom.toLowerCase().includes(q)||(p.code||'').toLowerCase().includes(q))).sort((a,b)=>{const sa=a.nom.toLowerCase().startsWith(q),sb=b.nom.toLowerCase().startsWith(q);if(sa!==sb)return sa?-1:1;return a.nom.localeCompare(b.nom,'fr')}).slice(0,8)}
+function renderAsugg(){const box=$('#a-sugg');if(!box)return;const q=(A.q||'').trim();if(!q){box.innerHTML='';return}const list=matchProds(q);box.innerHTML=list.length?`<div class="asugg">${list.map(p=>`<button type="button" class="asugg-i" data-act="aPick" data-pid="${p.id}"><span>${esc(p.nom)}</span><span class="muted">${fq(p.stock)} en stock</span></button>`).join('')}</div>`:`<p class="note" style="margin:2px 0 8px">Aucun produit ne correspond. <button class="link" data-act="aNewProd">Créer un produit</button></p>`}
+ON.aSearch=el=>{A.q=el.value;renderAsugg()};
+function addAchatLine(pid){const p=prod(pid);if(!p)return false;const ex=A.lines.find(l=>l.pid===pid);if(ex){A.q='';drawAchat();return'dup'}let l=A.lines.find(x=>!x.pid);if(!l){l={pid:'',q:'',pu:''};A.lines.push(l)}l.pid=pid;if(!l.pu)l.pu=String(Math.round(p.pa)||'');A.q='';drawAchat();return true}
+ACT.aPick=el=>{const r=addAchatLine(el.dataset.pid);if(r==='dup'){const p=prod(el.dataset.pid);toast((p?p.nom:'Ce produit')+' est déjà dans la liste.')}};
+ACT.scanAchat=()=>openScanner(code=>{const p=db.produits.find(x=>x.actif&&(x.code||'')===code);if(!p)return scanMsg('Code inconnu : '+code+'. Créez le produit ou tapez son nom.');const r=addAchatLine(p.id);scanMsg(r==='dup'?`${p.nom} est déjà dans la liste.`:`Ajouté : ${p.nom}`)},true);
 function drawAchat(){const ps=db.produits.filter(p=>p.actif).sort((a,b)=>a.nom.localeCompare(b.nom,'fr'));
   openModal(`<div class="m-h"><h2>Réceptionner des marchandises</h2><button class="x" data-act="close" aria-label="Fermer">×</button></div>
   <div class="form"><div class="field"><label for="a-f">Fournisseur</label><select id="a-f" data-on="change:aF">${optList(db.fournisseurs.map(f=>[f.id,f.nom]),A.fid,'Sans fournisseur (marché, comptant)')}</select><button class="link" data-act="aNewFour" style="align-self:flex-start">+ Nouveau fournisseur</button></div>
    <div class="field"><label for="a-d">Date de réception</label><input type="date" id="a-d" value="${A.date}" data-on="change:aD"></div>
    <div class="field full"><label for="a-r">Référence facture ou bon</label><input id="a-r" value="${esc(A.ref)}" data-on="input:aR" placeholder="Facultatif"></div></div>
-  <div><div class="lbl" style="margin-bottom:6px">Articles reçus · produit, quantité, prix d'achat unitaire</div><div class="alines">
+  <div><div class="lbl" style="margin-bottom:6px">Articles reçus · produit, quantité, prix d'achat unitaire</div><div class="asearch"><input id="a-q" type="search" autocomplete="off" placeholder="Rechercher (premières lettres) ou scanner…" value="${esc(A.q||'')}" data-on="input:aSearch">${canCam?'<button class="btn sm primary" data-act="scanAchat">Caméra</button>':''}</div><div id="a-sugg"></div><div class="alines">
    ${ps.length?'':'<p class="note">Aucun produit pour l\'instant. Créez le premier avec le bouton ci-dessous.</p>'}
    ${A.lines.map((l,i)=>`<div class="aline"><select id="al-p${i}" data-on="change:aP" data-i="${i}" aria-label="Produit">${optList(ps.map(p=>[p.id,p.nom]),l.pid,'Choisir un produit')}</select>
     <input id="al-q${i}" inputmode="decimal" placeholder="Qté" value="${esc(l.q)}" data-on="input:aQ" data-i="${i}" aria-label="Quantité"><input id="al-u${i}" inputmode="decimal" placeholder="Prix unit." value="${esc(l.pu)}" data-on="input:aU" data-i="${i}" aria-label="Prix unitaire">
@@ -883,7 +893,7 @@ function drawAchat(){const ps=db.produits.filter(p=>p.actif).sort((a,b)=>a.nom.l
    <div class="actions">${docPickers('aDoc')}</div></div>
   <div class="form"><div class="field"><label for="a-p">Montant payé maintenant</label><input id="a-p" inputmode="numeric" value="${esc(A.paye)}" data-on="input:aPaye" placeholder="Tout"><span class="hint">Vide = payé en totalité. 0 = à crédit.</span></div>
    <div class="field"><label for="a-m">Payé par</label><select id="a-m" data-on="change:aM">${optList(MODES,A.mode)}</select></div></div>
-  <div class="m-f" style="align-items:center"><span style="margin-right:auto;font-family:var(--f-display);font-size:1.2rem;font-weight:700" id="a-tot">Total ${F(aTot())}</span><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveAchat">Valider la réception</button></div>`,true)}
+  <div class="m-f" style="align-items:center"><span style="margin-right:auto;font-family:var(--f-display);font-size:1.2rem;font-weight:700" id="a-tot">Total ${F(aTot())}</span><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveAchat">Valider la réception</button></div>`,true);renderAsugg()}
 ON.aF=el=>A.fid=el.value;ON.aD=el=>A.date=el.value;ON.aR=el=>A.ref=el.value;ON.aM=el=>A.mode=el.value;ON.aPaye=el=>A.paye=el.value;
 ON.aP=el=>{const l=A.lines[+el.dataset.i];l.pid=el.value;const p=prod(l.pid);if(p&&!l.pu)l.pu=String(Math.round(p.pa));drawAchat()};
 const aUpd=i=>{const l=A.lines[i];$('#al-t'+i).textContent=F(num(l.q)*num(l.pu));$('#a-tot').textContent='Total '+F(aTot())};
